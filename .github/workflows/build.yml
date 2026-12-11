@@ -32,7 +32,6 @@ jobs:
               nums = [int(x) for x in re.findall(r'\d+', text)]
               return tuple(nums[:4]) if nums else (0,)
 
-          # 1. Look for any .zip anywhere in the repository (case-insensitive)
           zips = [
               p for p in sorted(Path('.').rglob('*'))
               if p.is_file() and p.suffix.lower() == '.zip'
@@ -85,7 +84,6 @@ jobs:
                   print(f'archive={archive}', file=output)
               raise SystemExit(0)
 
-          # 2. Fallback: check if extracted project files already exist directly in repo
           candidates = [Path('.').resolve(), *(p.resolve() for p in Path('.').iterdir() if p.is_dir() and not p.name.startswith('.'))]
           roots = [p for p in candidates if all((p / f).is_file() for f in required)]
           if len(roots) == 1:
@@ -95,7 +93,6 @@ jobs:
                   print('archive=', file=output)
               raise SystemExit(0)
 
-          # 3. Diagnostic output if neither ZIP nor extracted project was found
           found_files = [str(p) for p in sorted(Path('.').rglob('*')) if '.git' not in p.parts][:50]
           print('Files currently in repository:', found_files)
           raise SystemExit('No valid Youtuber source ZIP (or extracted project) found in the repository.')
@@ -127,13 +124,26 @@ jobs:
           out="$RUNNER_TEMP/youtuber-out"
           mkdir -p "$out"
           gradle --no-daemon -PbuildId="$id" :app:assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "$out/$name.apk"
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/debug/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo '::error::No APK produced by Gradle.'
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            base_apk=$(basename "$apk" .apk)
+            suffix=${base_apk#app}
+            suffix=${suffix%-debug}
+            if [[ -z "$suffix" ]]; then suffix='-arm64-v8a'; fi
+            cp "$apk" "$out/${name}${suffix}.apk"
+          done
           if [[ -n "$SOURCE_ZIP" && -f "$SOURCE_ZIP" ]]; then
             cp "$SOURCE_ZIP" "$out/$name-source.zip"
           else
             git -C "$GITHUB_WORKSPACE" archive --format=zip --output="$out/$name-source.zip" HEAD
           fi
-          (cd "$out" && sha256sum "$name.apk" "$name-source.zip" > "$name.sha256")
+          (cd "$out" && sha256sum *.apk "$name-source.zip" > "$name.sha256")
+          ls -lh "$out"
 
       - uses: actions/upload-artifact@v4
         with:
