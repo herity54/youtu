@@ -1,6 +1,7 @@
 name: Build Youtuber
 
 on:
+  push:
   workflow_dispatch:
 
 permissions:
@@ -25,10 +26,12 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build APK and package source
+      - name: Build and prepare APK and source ZIP
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
           bash build.sh "${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          echo "### Youtuber build" >> "$GITHUB_STEP_SUMMARY"
+          find out -maxdepth 1 -type f -printf '- `%f`\n' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
