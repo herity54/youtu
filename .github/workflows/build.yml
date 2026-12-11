@@ -15,6 +15,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Extract source ZIP
+        id: project
+        shell: bash
+        run: |
+          python3 - <<'PYZIP'
+          import os
+          from pathlib import Path
+          from tempfile import mkdtemp
+          from zipfile import ZipFile, BadZipFile
+
+          archives = sorted(Path('.').glob('Youtuber-*-source.zip'))
+          if len(archives) != 1:
+              raise SystemExit('Commit exactly one Youtuber-*-source.zip at the repository root.')
+
+          archive = archives[0].resolve()
+          dest = Path(mkdtemp(prefix='youtuber-src-', dir=os.environ['RUNNER_TEMP']))
+
+          try:
+              with ZipFile(archive) as z:
+                  for member in z.infolist():
+                      target = (dest / member.filename).resolve()
+                      if not target.is_relative_to(dest):
+                          raise SystemExit(f'Unsafe ZIP entry: {member.filename!r}')
+                  z.extractall(dest)
+          except BadZipFile:
+              raise SystemExit('The source ZIP is corrupt or was not committed as a ZIP.')
+
+          candidates = [dest, *(p for p in dest.iterdir() if p.is_dir())]
+          required = ('settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'VERSION')
+          roots = [p for p in candidates if all((p / f).is_file() for f in required)]
+          if len(roots) != 1:
+              raise SystemExit('The ZIP must contain one complete Android project at its root or one folder deep.')
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              print(f'dir={roots[0]}', file=output)
+              print(f'archive={archive}', file=output)
+          PYZIP
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -29,15 +67,25 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build and prepare APK and source ZIP
+      - name: Build APK and package source
+        working-directory: ${{ steps.project.outputs.dir }}
+        env:
+          SOURCE_ZIP: ${{ steps.project.outputs.archive }}
+        shell: bash
         run: |
-          bash build.sh "${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          echo "### Youtuber build" >> "$GITHUB_STEP_SUMMARY"
-          find out -maxdepth 1 -type f -printf '- `%f`\n' >> "$GITHUB_STEP_SUMMARY"
+          version=$(tr -d '\r\n' < VERSION)
+          id="${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          name="Youtuber-v${version}-b${id}"
+          out="$RUNNER_TEMP/youtuber-out"
+          mkdir -p "$out"
+          gradle --no-daemon -PbuildId="$id" :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$out/$name.apk"
+          cp "$SOURCE_ZIP" "$out/$name-source.zip"
+          (cd "$out" && sha256sum "$name.apk" "$name-source.zip" > "$name.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
           name: Youtuber-${{ github.run_id }}-${{ github.run_attempt }}
-          path: out/*
+          path: ${{ runner.temp }}/youtuber-out/*
           if-no-files-found: error
           retention-days: 30
