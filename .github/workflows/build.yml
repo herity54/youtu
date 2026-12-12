@@ -1,4 +1,4 @@
-name: Build Youtuber
+name: Build My Downloader
 
 on:
   push:
@@ -66,7 +66,7 @@ jobs:
               archive = archive_rel.resolve()
               print(f'Using source ZIP: {archive_rel} (VERSION={ver_raw})')
 
-              dest = Path(mkdtemp(prefix='youtuber-src-', dir=os.environ['RUNNER_TEMP']))
+              dest = Path(mkdtemp(prefix='mydownloader-src-', dir=os.environ['RUNNER_TEMP']))
               with ZipFile(archive) as z:
                   for member in z.infolist():
                       target = (dest / member.filename).resolve()
@@ -95,7 +95,7 @@ jobs:
 
           found_files = [str(p) for p in sorted(Path('.').rglob('*')) if '.git' not in p.parts][:50]
           print('Files currently in repository:', found_files)
-          raise SystemExit('No valid Youtuber source ZIP (or extracted project) found in the repository.')
+          raise SystemExit('No valid My Downloader source ZIP (or extracted project) found in the repository.')
           PYZIP
 
       - uses: actions/setup-java@v4
@@ -120,8 +120,8 @@ jobs:
         run: |
           version=$(tr -d '\r\n' < VERSION)
           id="${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          name="Youtuber-v${version}-b${id}"
-          out="$RUNNER_TEMP/youtuber-out"
+          name="My Downloader-v${version}-b${id}"
+          out="$RUNNER_TEMP/mydownloader-out"
           mkdir -p "$out"
           gradle --no-daemon -PbuildId="$id" :app:assembleDebug
           shopt -s nullglob
@@ -138,16 +138,16 @@ jobs:
             cp "$apk" "$out/${name}${suffix}.apk"
           done
           if [[ -n "$SOURCE_ZIP" && -f "$SOURCE_ZIP" ]]; then
-            cp "$SOURCE_ZIP" "$out/$name-source.zip"
+            cp "$SOURCE_ZIP" "$out/${name}-source.zip"
           else
-            git -C "$GITHUB_WORKSPACE" archive --format=zip --output="$out/$name-source.zip" HEAD
+            git -C "$GITHUB_WORKSPACE" archive --format=zip --output="$out/${name}-source.zip" HEAD
           fi
-          (cd "$out" && sha256sum *.apk "$name-source.zip" > "$name.sha256")
+          (cd "$out" && sha256sum *.apk "${name}-source.zip" > "${name}.sha256")
           ls -lh "$out"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Youtuber-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/youtuber-out/*
+          name: MyDownloader-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mydownloader-out/*
           if-no-files-found: error
           retention-days: 30
